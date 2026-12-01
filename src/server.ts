@@ -1,5 +1,6 @@
 import express, { NextFunction, Request, Response } from "express";
 import { getOrders, getProducts, getUsers, initDb, saveOrder, saveProduct } from "./db";
+import { openStream, sendOrder, sendStock } from "./sse";
 import type { Order, Status } from "./types";
 
 const app = express();
@@ -26,7 +27,12 @@ async function findOrder(id: string): Promise<Order | undefined> {
 async function setStatus(order: Order, status: Status): Promise<void> {
   order.status = status;
   await saveOrder(order);
+  sendOrder(status === "cancelled" ? "order-cancelled" : "order-status", order);
 }
+
+app.get("/api/events", (_req, res) => {
+  openStream(res);
+});
 
 app.get("/api/users", async (_req, res) => {
   res.json(await getUsers());
@@ -72,6 +78,8 @@ app.post("/api/orders", async (req, res) => {
     createdAt: new Date().toISOString(),
   };
   await saveOrder(order);
+  sendOrder("order-created", order);
+  sendStock(product);
   res.status(201).json(order);
 });
 
@@ -91,6 +99,7 @@ app.patch("/api/orders/:id/status", async (req, res) => {
       await saveProduct(product);
     }
     await setStatus(order, "cancelled");
+    if (product) sendStock(product);
     res.json(order);
     return;
   }
