@@ -17,12 +17,28 @@ function isDone(order) {
   return order.status === "delivered" || order.status === "cancelled";
 }
 
+// relit l'état réel, au cas où le serveur a redémarré pendant la coupure
+async function refresh() {
+  const res = await fetch(`/api/orders/${id}`);
+  if (res.ok) render(await res.json());
+}
+
 function listen() {
   // le serveur n'envoie ici que les événements de cette commande
   const source = new EventSource(`/api/orders/${id}/events`);
-  source.onopen = () => (connection.textContent = "● en direct");
+  let lost = false;
+  source.onopen = () => {
+    connection.textContent = "● en direct";
+    if (lost) refresh();
+  };
   source.onerror = () => {
-    connection.textContent = source.readyState === EventSource.CLOSED ? "suivi terminé" : "connexion perdue, reconnexion…";
+    lost = true;
+    if (source.readyState === EventSource.CLOSED) {
+      connection.textContent = "suivi terminé";
+      refresh();
+    } else {
+      connection.textContent = "connexion perdue, reconnexion…";
+    }
   };
   for (const name of ["order-status", "order-cancelled"]) {
     source.addEventListener(name, (e) => {
