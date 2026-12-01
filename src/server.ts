@@ -1,9 +1,32 @@
-import express from "express";
-import { getOrders, getProducts, getUsers, initDb } from "./db";
+import express, { NextFunction, Request, Response } from "express";
+import { getOrders, getProducts, getUsers, initDb, saveOrder, saveProduct } from "./db";
+import type { Order, Status } from "./types";
 
 const app = express();
 app.use(express.json());
 app.use(express.static("public"));
+
+const nextStatus: Partial<Record<Status, Status>> = {
+  preparing: "shipped",
+  shipped: "delivered",
+};
+
+function isPositiveInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
+}
+
+function fail(res: Response, code: number, error: string): void {
+  res.status(code).json({ error });
+}
+
+async function findOrder(id: string): Promise<Order | undefined> {
+  return (await getOrders()).find((order) => order.id === Number(id));
+}
+
+async function setStatus(order: Order, status: Status): Promise<void> {
+  order.status = status;
+  await saveOrder(order);
+}
 
 app.get("/api/users", async (_req, res) => {
   res.json(await getUsers());
@@ -15,6 +38,72 @@ app.get("/api/products", async (_req, res) => {
 
 app.get("/api/orders", async (_req, res) => {
   res.json(await getOrders());
+});
+
+app.get("/api/orders/:id", async (req, res) => {
+  const order = await findOrder(req.params.id);
+  if (!order) return fail(res, 404, "commande introuvable");
+  res.json(order);
+});
+
+app.post("/api/orders", async (req, res) => {
+  const body: Record<string, unknown> = req.body ?? {};
+  const { userId, productId, quantity } = body;
+  if (!isPositiveInt(userId) || !isPositiveInt(productId) || !isPositiveInt(quantity)) {
+    return fail(res, 400, "userId, productId et quantity doivent être des entiers positifs");
+  }
+
+  const user = (await getUsers()).find((u) => u.id === userId);
+  if (!user) return fail(res, 404, "client introuvable");
+  const product = (await getProducts()).find((p) => p.id === productId);
+  if (!product) return fail(res, 404, "produit introuvable");
+  if (product.stock < quantity) return fail(res, 409, "stock insuffisant");
+
+  product.stock -= quantity;
+  await saveProduct(product);
+
+  const orders = await getOrders();
+  const order: Order = {
+    id: orders.reduce((max, o) => Math.max(max, o.id), 0) + 1,
+    userId,
+    productId,
+    quantity,
+    status: "preparing",
+    createdAt: new Date().toISOString(),
+  };
+  await saveOrder(order);
+  res.status(201).json(order);
+});
+
+app.patch("/api/orders/:id/status", async (req, res) => {
+  const status: unknown = req.body?.status;
+  if (status !== "shipped" && status !== "delivered" && status !== "cancelled") {
+    return fail(res, 400, "status doit valoir shipped, delivered ou cancelled");
+  }
+  const order = await findOrder(req.params.id);
+  if (!order) return fail(res, 404, "commande introuvable");
+
+  if (status === "cancelled") {
+    if (order.status !== "preparing") return fail(res, 409, "seule une commande en préparation peut être annulée");
+    const product = (await getProducts()).find((p) => p.id === order.productId);
+    if (product) {
+      product.stock += order.quantity;
+      await saveProduct(product);
+    }
+    await setStatus(order, "cancelled");
+    res.json(order);
+    return;
+  }
+
+  if (nextStatus[order.status] !== status) {
+    return fail(res, 409, `transition ${order.status} -> ${status} interdite`);
+  }
+  await setStatus(order, status);
+  res.json(order);
+});
+
+app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  fail(res, err instanceof SyntaxError ? 400 : 500, err instanceof SyntaxError ? "json invalide" : "erreur serveur");
 });
 
 const PORT = Number(process.env.PORT) || 3000;
