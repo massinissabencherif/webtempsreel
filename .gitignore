@@ -1,0 +1,7 @@
+node_modules/
+dist/
+data/
+docs/
+WTR-TP-1.*
+*.zip
+.DS_Store
