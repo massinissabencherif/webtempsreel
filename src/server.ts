@@ -22,6 +22,15 @@ function fail(res: Response, code: number, error: string): void {
   res.status(code).json({ error });
 }
 
+let queue: Promise<void> = Promise.resolve();
+
+// les écritures passent une par une pour garder stock et ids cohérents
+function serial(task: () => Promise<void>): Promise<void> {
+  const run = queue.then(task);
+  queue = run.catch(() => undefined);
+  return run;
+}
+
 async function findOrder(id: string): Promise<Order | undefined> {
   return (await getOrders()).find((order) => order.id === Number(id));
 }
@@ -34,9 +43,11 @@ async function setStatus(order: Order, status: Status): Promise<void> {
 }
 
 function scheduleDelivery(id: number): void {
-  setTimeout(async () => {
-    const order = await findOrder(String(id));
-    if (order?.status === "shipped") await setStatus(order, "delivered");
+  setTimeout(() => {
+    serial(async () => {
+      const order = await findOrder(String(id));
+      if (order?.status === "shipped") await setStatus(order, "delivered");
+    });
   }, DELIVERY_DELAY);
 }
 
@@ -75,7 +86,7 @@ app.get("/api/orders/:id", async (req, res) => {
   res.json(order);
 });
 
-app.post("/api/orders", async (req, res) => {
+app.post("/api/orders", (req, res) => serial(async () => {
   const body: Record<string, unknown> = req.body ?? {};
   const { userId, productId, quantity } = body;
   if (!isPositiveInt(userId) || !isPositiveInt(productId) || !isPositiveInt(quantity)) {
@@ -104,9 +115,9 @@ app.post("/api/orders", async (req, res) => {
   sendOrder("order-created", order);
   sendStock(product);
   res.status(201).json(order);
-});
+}));
 
-app.patch("/api/orders/:id/status", async (req, res) => {
+app.patch("/api/orders/:id/status", (req, res) => serial(async () => {
   const status: unknown = req.body?.status;
   if (status !== "shipped" && status !== "delivered" && status !== "cancelled") {
     return fail(res, 400, "status doit valoir shipped, delivered ou cancelled");
@@ -132,10 +143,13 @@ app.patch("/api/orders/:id/status", async (req, res) => {
   }
   await setStatus(order, status);
   res.json(order);
-});
+}));
 
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  fail(res, err instanceof SyntaxError ? 400 : 500, err instanceof SyntaxError ? "json invalide" : "erreur serveur");
+app.use("/api", (_req, res) => fail(res, 404, "route introuvable"));
+
+app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
+  const code = err.status ?? 500;
+  fail(res, code, code < 500 ? "requête invalide" : "erreur serveur");
 });
 
 const PORT = Number(process.env.PORT) || 3000;
