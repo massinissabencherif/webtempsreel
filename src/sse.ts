@@ -20,13 +20,24 @@ function record(event: string, data: Order | Product, orderId?: number): SseEven
   return entry;
 }
 
-export function openStream(res: Response, orderId?: number): void {
+export function isDone(order: Order): boolean {
+  return order.status === "delivered" || order.status === "cancelled";
+}
+
+// événements de la commande manqués depuis Last-Event-ID
+export function missedEvents(orderId: number, lastEventId: number): string[] {
+  if (!Number.isInteger(lastEventId)) return [];
+  return history.filter((e) => e.orderId === orderId && e.id > lastEventId).map((e) => e.message);
+}
+
+export function openStream(res: Response, orderId?: number, missed: string[] = []): void {
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-cache",
     Connection: "keep-alive",
   });
   res.write("retry: 5000\n\n");
+  for (const message of missed) res.write(message);
 
   const client: Client = { res, orderId };
   clients.add(client);
@@ -41,7 +52,11 @@ export function openStream(res: Response, orderId?: number): void {
 export function sendOrder(event: OrderEvent, order: Order): void {
   const { message } = record(event, order, order.id);
   for (const client of clients) {
-    if (client.orderId === undefined || client.orderId === order.id) client.res.write(message);
+    if (client.orderId === undefined) client.res.write(message);
+    if (client.orderId === order.id) {
+      client.res.write(message);
+      if (isDone(order)) client.res.end();
+    }
   }
 }
 

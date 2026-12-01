@@ -1,6 +1,6 @@
 import express, { NextFunction, Request, Response } from "express";
 import { getOrders, getProducts, getUsers, initDb, saveOrder, saveProduct } from "./db";
-import { openStream, sendOrder, sendStock } from "./sse";
+import { isDone, missedEvents, openStream, sendOrder, sendStock } from "./sse";
 import type { Order, Status } from "./types";
 
 const app = express();
@@ -42,6 +42,19 @@ function scheduleDelivery(id: number): void {
 
 app.get("/api/events", (_req, res) => {
   openStream(res);
+});
+
+app.get("/api/orders/:id/events", async (req, res) => {
+  const order = await findOrder(req.params.id);
+  if (!order) return fail(res, 404, "commande introuvable");
+  const missed = missedEvents(order.id, Number(req.header("Last-Event-ID")));
+  // commande terminée : 204 pour que le navigateur ne se reconnecte plus
+  if (isDone(order) && missed.length === 0) {
+    res.status(204).end();
+    return;
+  }
+  openStream(res, order.id, missed);
+  if (isDone(order)) res.end();
 });
 
 app.get("/api/users", async (_req, res) => {
