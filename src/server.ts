@@ -7,6 +7,8 @@ const app = express();
 app.use(express.json());
 app.use(express.static("public"));
 
+const DELIVERY_DELAY = Number(process.env.DELIVERY_DELAY) || 20_000;
+
 const nextStatus: Partial<Record<Status, Status>> = {
   preparing: "shipped",
   shipped: "delivered",
@@ -28,6 +30,14 @@ async function setStatus(order: Order, status: Status): Promise<void> {
   order.status = status;
   await saveOrder(order);
   sendOrder(status === "cancelled" ? "order-cancelled" : "order-status", order);
+  if (status === "shipped") scheduleDelivery(order.id);
+}
+
+function scheduleDelivery(id: number): void {
+  setTimeout(async () => {
+    const order = await findOrder(String(id));
+    if (order?.status === "shipped") await setStatus(order, "delivered");
+  }, DELIVERY_DELAY);
 }
 
 app.get("/api/events", (_req, res) => {
@@ -116,6 +126,10 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
 });
 
 const PORT = Number(process.env.PORT) || 3000;
-initDb().then(() => {
+initDb().then(async () => {
+  // reprend les livraisons en attente après un redémarrage
+  for (const order of await getOrders()) {
+    if (order.status === "shipped") scheduleDelivery(order.id);
+  }
   app.listen(PORT, () => console.log(`http://localhost:${PORT}`));
 });
