@@ -3,8 +3,32 @@
 <head>
   <meta charset="utf-8">
   <title>Boutique</title>
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <h1>Boutique</h1>
+
+  <h2>Stock</h2>
+  <table>
+    <thead><tr><th>Produit</th><th>Stock</th></tr></thead>
+    <tbody id="products"></tbody>
+  </table>
+
+  <h2>Nouvelle commande</h2>
+  <form id="order-form">
+    <select id="user"></select>
+    <select id="product"></select>
+    <input id="quantity" type="number" min="1" value="1">
+    <button>Commander</button>
+    <span id="error" class="error"></span>
+  </form>
+
+  <h2>Commandes</h2>
+  <table>
+    <thead><tr><th>#</th><th>Client</th><th>Produit</th><th>Qté</th><th>Statut</th><th></th></tr></thead>
+    <tbody id="orders"></tbody>
+  </table>
+
+  <script src="/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,14 @@
+body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #ddd; }
+form { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; }
+.error { color: #b00020; }
+.status { display: inline-block; padding: .15rem .5rem; border-radius: 1rem; background: #eee; }
+.preparing { background: #fff3cd; }
+.shipped { background: #cfe2ff; }
+.delivered { background: #d1e7dd; }
+.cancelled { background: #f8d7da; }
+.steps { display: flex; gap: .5rem; list-style: none; padding: 0; }
+.steps li { flex: 1; padding: .6rem; text-align: center; background: #eee; border-radius: .4rem; }
+.steps li.done { background: #d1e7dd; font-weight: bold; }
+#connection { color: #666; font-size: .9rem; }
